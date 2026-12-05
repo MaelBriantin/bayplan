@@ -306,3 +306,38 @@ fn writes_a_descriptor_bayplan_reads() {
     assert!(text.contains("# - analytics looks like PostgreSQL"));
     std::fs::remove_dir_all(repo.root).ok();
 }
+
+#[test]
+fn a_mount_of_the_root_covers_the_whole_repository_and_installs_go_first_where_others_depend() {
+    let mut repo = repo("root-mount");
+    let root = repo.root.to_string_lossy().into_owned();
+    repo.config["services"]["api"]["volumes"] =
+        json!([{"type": "bind", "source": root, "target": "/app"}]);
+    repo.config["services"]["api"]["depends_on"] = json!({"mail-consumer": {}});
+    let deps = infer(&repo).deps;
+    let services = &deps[0].value.services;
+    assert_eq!(services.first().map(String::as_str), Some("mail-consumer"));
+    assert_eq!(services.last().map(String::as_str), Some("api"));
+    assert!(under("api/vendor", ""));
+    assert!(!under("api-v2/vendor", "api"));
+    std::fs::remove_dir_all(repo.root).ok();
+}
+
+#[test]
+fn tells_what_the_stack_reaches_on_an_external_network() {
+    let mut repo = repo("external");
+    assert_eq!(infer(&repo).shared, Vec::<String>::new());
+    repo.config["networks"] = json!({"default": {"name": "lpv", "external": true}});
+    let api = &mut repo.config["services"]["api"]["environment"];
+    api["DATABASE_HOST"] = json!("mysql-main");
+    api["SSO_URL"] = json!("http://auth:3000/token");
+    api["SITE_HOST"] = json!("https://site.example.com");
+    api["CACHE_HOST"] = json!("");
+    assert_eq!(
+        infer(&repo).shared,
+        [
+            "the stack joins the external network lpv: what it reaches there, as auth (SSO_URL), mysql-main (DATABASE_HOST), is shared with the bays, and bayplan cannot give them their own"
+        ]
+    );
+    std::fs::remove_dir_all(repo.root).ok();
+}

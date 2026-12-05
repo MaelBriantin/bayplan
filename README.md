@@ -206,8 +206,9 @@ Writing one is best started with `bp init --write`, then reviewed.
 - `resources`: MySQL/MariaDB, RabbitMQ and Redis from their images, with their credentials and the
   variables of the services naming them.
 
-Each line says where it comes from. What `bp init` sees but cannot handle, as a PostgreSQL the bays would
-share, ends the file as a note; `registrations` are never inferred. With a descriptor already there, `bp init`
+Each line says where it comes from. What `bp init` sees but cannot handle ends the file as a note: a
+PostgreSQL the bays would share, or an external network the stack joins, whose services (a database of
+another stack…) the bays share too; `bp up` warns about the latter. `registrations` are never inferred. With a descriptor already there, `bp init`
 prints what it would infer, to compare.
 
 ```toml

@@ -95,9 +95,9 @@ pub fn render(inference: &Inference) -> String {
 
     resources(&mut out, inference);
 
-    if !inference.notes.is_empty() {
+    if !inference.notes.is_empty() || !inference.shared.is_empty() {
         out.push_str("# Not inferred:\n");
-        for note in &inference.notes {
+        for note in inference.shared.iter().chain(&inference.notes) {
             let _ = writeln!(out, "# - {note}");
         }
     }

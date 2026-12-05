@@ -118,8 +118,9 @@ pub fn fill(stated: Stated, inference: &Inference) -> Result<(Descriptor, Vec<St
     Ok((descriptor, told))
 }
 
-/// Resources change the shared services of the main stack: never inferred, only told when found. What
-/// bayplan cannot handle, as a PostgreSQL, is left to the notes of `bp init`.
+/// Resources change the shared services of the main stack: never inferred, only told when found, as what
+/// bays share for want of any resource. A service bayplan has no resource for, as a PostgreSQL, is left
+/// to the notes of `bp init`.
 fn warn_shared(resources: &Resources, inference: &Inference, told: &mut Vec<String>) {
     if let (Some(found), None) = (&inference.mysql, &resources.mysql) {
         told.push(format!(
@@ -138,6 +139,9 @@ fn warn_shared(resources: &Resources, inference: &Inference, told: &mut Vec<Stri
             "warning: the bays share the databases of {}; `bp init` proposes [resources.redis] for databases of their own",
             found.value.service
         ));
+    }
+    for shared in &inference.shared {
+        told.push(format!("warning: {shared}"));
     }
 }
 
@@ -176,6 +180,7 @@ mod tests {
                 "a Redis server",
             )),
             notes: vec!["db looks like PostgreSQL: bayplan has no resource for it yet".into()],
+            shared: vec!["the stack joins the external network lpv".into()],
             ..Inference::default()
         }
     }
@@ -199,6 +204,7 @@ mod tests {
                 "inferred groups: nginx",
                 "inferred deps: web/node_modules (pnpm install)",
                 "warning: the bays share the databases of redis; `bp init` proposes [resources.redis] for databases of their own",
+                "warning: the stack joins the external network lpv",
                 "`bp init --write` writes what is inferred into bayplan.toml, to review and keep",
             ]
         );

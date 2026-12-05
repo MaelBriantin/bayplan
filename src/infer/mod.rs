@@ -83,6 +83,8 @@ pub struct Inference {
     pub redis: Option<Why<RedisGuess>>,
     /// What the descriptor needs written by hand, or what bays cannot isolate.
     pub notes: Vec<String>,
+    /// What the bays share with the main stack and no resource can give them their own of.
+    pub shared: Vec<String>,
 }
 
 /// The repository as `bp init` reads it.
@@ -232,6 +234,11 @@ fn depends_on(service: &Value) -> Vec<String> {
         .map_or_default(|deps| deps.keys().cloned().collect())
 }
 
+/// Whether `path` is `dir` or inside it; the root, `""`, holds every path.
+fn under(path: &str, dir: &str) -> bool {
+    dir.is_empty() || path == dir || path.starts_with(&format!("{dir}/"))
+}
+
 /// Sources of the bind mounts of a service, relative to the root.
 fn binds(repo: &Repo, service: &Value) -> Vec<String> {
     service["volumes"].as_array().map_or_default(|volumes| {
@@ -261,6 +268,7 @@ pub fn infer(repo: &Repo) -> Inference {
         .collect();
     inference.copy = infer_copy(repo, &linked, &deps);
     infer_resources(repo, &mut inference);
+    inference.shared.extend(infer_external(repo));
     if !left_out.is_empty() {
         inference.notes.push(format!(
             "{} not offered in a group: they ran on the main stack and ended, as one-off tasks",
@@ -278,6 +286,54 @@ pub fn infer(repo: &Repo) -> Inference {
             .to_owned(),
     );
     inference
+}
+
+/// External networks the stack joins: what it reaches there belongs to another stack, which bays share.
+fn infer_external(repo: &Repo) -> Option<String> {
+    let networks: Vec<&str> = repo.config["networks"]
+        .as_object()?
+        .iter()
+        .filter(|(_, network)| network["external"] == true)
+        .map(|(key, network)| network["name"].as_str().unwrap_or(key))
+        .collect();
+    if networks.is_empty() {
+        return None;
+    }
+    let url = Regex::new(r"^\w+://(?:[^@/]*@)?([\w-]+)(?::\d+)?(?:/|$)").unwrap();
+    let services = repo.services();
+    let mut reached: BTreeMap<String, String> = BTreeMap::new();
+    for (name, service) in &services {
+        if !is_app(repo, name, service) {
+            continue;
+        }
+        for (key, value) in env(service) {
+            let host = url
+                .captures(&value)
+                .map(|found| found[1].to_owned())
+                .or_else(|| key.ends_with("_HOST").then(|| value.clone()));
+            if let Some(host) = host.filter(|host| {
+                !host.is_empty()
+                    && !host.contains('.')
+                    && host != "localhost"
+                    && !services.iter().any(|(other, _)| other == host)
+            }) {
+                reached.entry(host).or_insert(key);
+            }
+        }
+    }
+    let what = if reached.is_empty() {
+        "the services of other stacks it reaches there are".to_owned()
+    } else {
+        let hosts: Vec<String> = reached
+            .iter()
+            .map(|(host, key)| format!("{host} ({key})"))
+            .collect();
+        format!("what it reaches there, as {}, is", hosts.join(", "))
+    };
+    Some(format!(
+        "the stack joins the external network {}: {what} shared with the bays, and bayplan cannot give them their own",
+        networks.join(", ")
+    ))
 }
 
 fn infer_router(repo: &Repo) -> Option<Why<String>> {
@@ -447,15 +503,13 @@ fn infer_deps(repo: &Repo) -> Vec<Why<DepGuess>> {
             .filter(|(_, service)| {
                 binds(repo, service)
                     .iter()
-                    .any(|source| dep == *source || dep.starts_with(&format!("{source}/")))
+                    .any(|source| under(&dep, source))
             })
             .copied()
             .collect();
         // `install` runs in the first of them a bay duplicates: those built from the lockfile's directory,
         // which have its tools, rather than any service mounting it.
-        let related = |a: &str, b: &str| {
-            a == b || a.starts_with(&format!("{b}/")) || b.starts_with(&format!("{a}/"))
-        };
+        let related = |a: &str, b: &str| under(a, b) || under(b, a);
         let built_there: Vec<&str> = mounting
             .iter()
             .filter(|(_, service)| {
@@ -474,6 +528,15 @@ fn infer_deps(repo: &Repo) -> Vec<Why<DepGuess>> {
         if users.is_empty() {
             continue;
         }
+        // A service depending on another of them, as a web server on its PHP, goes after: it seldom has
+        // the tools.
+        let depends_on_another = |name: &String| {
+            depends_on(&repo.config["services"][name.as_str()])
+                .iter()
+                .any(|on| users.contains(on))
+        };
+        let mut users = users.clone();
+        users.sort_by_key(|name| depends_on_another(name));
         deps.push(why(
             DepGuess {
                 path: dep.clone(),
@@ -614,13 +677,18 @@ fn infer_copy(repo: &Repo, linked: &BTreeSet<&str>, deps: &BTreeSet<&str>) -> Ve
         .filter_map(|path| {
             let (source, services) = mounted
                 .iter()
-                .filter(|(source, _)| path.starts_with(&format!("{source}/")))
+                .filter(|(source, _)| *path != **source && under(path, source))
                 .max_by_key(|(source, _)| source.len())?;
             let into = match services.as_slice() {
                 [one] => (*one).to_owned(),
                 [first, second] => format!("{first} and {second}"),
                 [first, others @ ..] => format!("{first} and {} other services", others.len()),
                 [] => String::new(),
+            };
+            let source = if source.is_empty() {
+                "the repository root"
+            } else {
+                source
             };
             Some(why(
                 path.clone(),
