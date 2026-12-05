@@ -9,6 +9,8 @@ Numbers: a minor version (0.2.0) for something new to use, a command, an option,
 ## Unreleased
 Written as the work goes, under the same New, Changed and Fixed; it becomes the next version's section when it is released.
 
+## v0.5.0 · December 5, 2026
+
 ### New
 - A bay config can name a service of the main stack in `groups`, for that service alone, without a group in the descriptor.
 - `bp init` and `bp up` warn when the stack joins an external network: what it reaches there, as another stack's database, is shared with the bays, and bayplan cannot give them their own.
