@@ -11,7 +11,7 @@ use crate::config::{self, BayConfig, Descriptor, Layout, Stated, read_toml};
 use crate::lock::Lock;
 use crate::resources::{self, Context, Resource};
 use crate::state::BayState;
-use crate::{deps, git, registration, router};
+use crate::{deps, git, registration, report, router};
 
 struct Bay {
     name: String,
@@ -156,6 +156,15 @@ impl Bay {
             if registration::write(self.root(), registration, &states)? {
                 runner::main_recreate(self.root(), &registration.service)?;
             }
+            let key = registration.env_file.to_string_lossy();
+            let Some(lines) = state.registrations.get(key.as_ref()) else {
+                continue;
+            };
+            let main = runner::main_config(self.root())?;
+            let files = crate::infer::compose_files(self.root());
+            if let Some(advice) = registration::unread(registration, lines, &main, &files) {
+                report::warning(advice);
+            }
         }
         Ok(())
     }
@@ -176,7 +185,10 @@ struct Created {
 pub fn up(name: &str, from: Option<&str>, branch: Option<&str>, build: bool) -> Result<()> {
     let bay = Bay::open(name)?;
     for line in &bay.told {
-        eprintln!("{line}");
+        match line.strip_prefix("warning: ") {
+            Some(warning) => report::warning(warning),
+            None => report::note(line),
+        }
     }
     let _lock = Lock::acquire(&bay.layout.lock())?;
     let config = bay.config()?;
@@ -260,10 +272,10 @@ fn create_worktree(
     } else if let Some(branch) = branch
         && git::current_branch(&worktree).as_deref() != Some(branch)
     {
-        eprintln!(
-            "warning: the worktree of bay `{}` already exists and is not on branch `{branch}`; it is left as it is",
+        report::warning(format!(
+            "the worktree of bay `{}` already exists and is not on branch `{branch}`; it is left as it is",
             bay.name
-        );
+        ));
     }
     Ok(())
 }
@@ -348,7 +360,7 @@ fn provision(
     })?;
 
     for warning in &output.warnings {
-        eprintln!("warning: {warning}");
+        report::warning(warning.clone());
     }
 
     std::fs::create_dir_all(&dir)?;
@@ -446,11 +458,11 @@ fn install_outdated_deps(
                 project.run(&suffixed(service, &bay.name), command)?;
                 deps::mark_installed(&worktree, dep, state)?;
             }
-            None => eprintln!(
-                "warning: {} differs from the main tree and no bay service installs {}",
+            None => report::warning(format!(
+                "{} differs from the main tree and no bay service installs {}",
                 dep.lockfile.display(),
                 dep.path.display()
-            ),
+            )),
         }
     }
     Ok(())
@@ -470,7 +482,7 @@ fn rollback(
     if created.project {
         // Containers first: they hold the database, the vhost and the worktree removed next
         if let Err(error) = project.down(true) {
-            eprintln!("warning: cannot stop the bay: {error:#}");
+            report::warning(format!("cannot stop the bay: {error:#}"));
         }
         let _ = std::fs::remove_file(&project.file);
     }
@@ -478,21 +490,21 @@ fn rollback(
         let resource = &resources[*index];
         let state = state.resource_mut(resource.name());
         if let Err(error) = resource.rollback(bay.root(), before, state) {
-            eprintln!("warning: cannot undo {}: {error:#}", resource.name());
+            report::warning(format!("cannot undo {}: {error:#}", resource.name()));
         }
     }
     if let Err(error) = state.save(&bay.state_path()) {
-        eprintln!("warning: cannot save the state: {error:#}");
+        report::warning(format!("cannot save the state: {error:#}"));
     }
     if created.worktree
         && let Err(error) = git::remove_worktree(bay.root(), &bay.worktree())
     {
-        eprintln!("warning: cannot remove the worktree: {error:#}");
+        report::warning(format!("cannot remove the worktree: {error:#}"));
     }
     if let Some(branch) = &created.branch
         && let Err(error) = git::delete_branch(bay.root(), branch)
     {
-        eprintln!("warning: cannot delete branch `{branch}`: {error:#}");
+        report::warning(format!("cannot delete branch `{branch}`: {error:#}"));
     }
 }
 
@@ -554,7 +566,7 @@ fn remove(
     let mut failed = Vec::new();
     for resource in resources {
         if let Err(error) = resource.teardown(bay.root(), state.resource_mut(resource.name())) {
-            eprintln!("warning: cannot remove {}: {error:#}", resource.name());
+            report::warning(format!("cannot remove {}: {error:#}", resource.name()));
             failed.push(resource.name());
         }
     }

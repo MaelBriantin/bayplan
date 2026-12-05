@@ -74,10 +74,10 @@ impl Resource for Redis<'_> {
             .map(ToString::to_string)
             .collect();
         if !overlap.is_empty() {
-            eprintln!(
-                "warning: the main stack uses Redis index {} inside the range {first}..={last} given to bays: skipped",
+            crate::report::warning(format!(
+                "the main stack uses Redis index {} inside the range {first}..={last} given to bays: skipped",
                 overlap.join(", ")
-            );
+            ));
         }
         let mut taken: BTreeSet<u8> = context
             .others

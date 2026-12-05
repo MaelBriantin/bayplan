@@ -12,7 +12,11 @@ Written as the work goes, under the same New, Changed and Fixed; it becomes the 
 ### New
 - A bay config can name a service of the main stack in `groups`, for that service alone, without a group in the descriptor.
 - `bp init` and `bp up` warn when the stack joins an external network: what it reaches there, as another stack's database, is shared with the bays, and bayplan cannot give them their own.
+- `bp up` warns when a shared service does not read the file of its registration, as an `auth` lacking `env_file: .bayplan/auth.env`, and gives the lines to add to its compose file: without them, the service does not know the bay's hosts, and logging in from the bay fails.
 - `bp ls --json` prints each bay in full, for scripts and agents: its state, branch, uncommitted changes, commits ahead and behind, URLs, containers with their health, resources and groups.
+
+### Changed
+- Warnings and errors read as cargo's: `warning:` in yellow, `error:` in red, what to do indented below. On a terminal, the warnings of a command are told at its end, where the output of Docker Compose no longer scrolls them away; piped, as to a script or an agent, they are told as they come, without colors. `NO_COLOR` turns the colors off.
 
 ### Fixed
 - `bp init` missed the dependency directories of a stack mounting the whole repository (`.:/app`), as `vendor` beside a root `composer.lock`; their install now runs first in the service the others depend on, as PHP rather than the nginx in front of it.

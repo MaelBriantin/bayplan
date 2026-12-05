@@ -208,8 +208,8 @@ Writing one is best started with `bp init --write`, then reviewed.
 
 Each line says where it comes from. What `bp init` sees but cannot handle ends the file as a note: a
 PostgreSQL the bays would share, or an external network the stack joins, whose services (a database of
-another stack…) the bays share too; `bp up` warns about the latter. `registrations` are never inferred. With a descriptor already there, `bp init`
-prints what it would infer, to compare.
+another stack…) the bays share too; `bp up` warns about the latter. `registrations` are never inferred.
+With a descriptor already there, `bp init` prints what it would infer, to compare.
 
 ```toml
 # Untracked files Compose reads on the host: symlinked, so main tree changes apply to every bay
@@ -259,10 +259,12 @@ indexes = [3, 15]
 index_vars = ["REDIS_DATABASE"]
 dsn_vars = ["REDIS_DSN"]
 
-# Lines a shared service of the main stack must load for the bay to work; skipped when the bay runs its own
+# Lines a shared service of the main stack must load for the bay to work; skipped when the bay runs its own.
+# The service loads the file through `env_file` in a compose file, with `required: false`; `bp up` warns,
+# with the lines to add, when the bay's lines do not reach the service.
 [[registrations]]
 service = "auth"
-env_file = ".bayplan/auth.env"   # the service must load it, e.g. through a compose override
+env_file = ".bayplan/auth.env"   # the file bayplan writes, then recreates the service
 match_env = "AUTH_URL"           # bay services whose variable holds a URL get registered
 lines = [
     "REDIRECT_URI_BAY_{BAY}_{SERVICE}=https://{host}/auth/callback",

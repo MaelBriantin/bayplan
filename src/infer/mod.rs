@@ -589,7 +589,7 @@ fn infer_link(repo: &Repo) -> Vec<Why<String>> {
         }
     }
     let token = Regex::new(r"[\w./-]+").unwrap();
-    for file in compose_files(repo) {
+    for file in compose_files(&repo.root) {
         let Ok(text) = std::fs::read_to_string(repo.root.join(&file)) else {
             continue;
         };
@@ -614,9 +614,9 @@ fn infer_link(repo: &Repo) -> Vec<Why<String>> {
 
 /// The compose files of the main stack: those of `COMPOSE_FILE`, from the environment or `.env`, or else the
 /// ones Compose finds by itself.
-fn compose_files(repo: &Repo) -> Vec<String> {
+pub fn compose_files(root: &Path) -> Vec<String> {
     let from_dot_env = || {
-        std::fs::read_to_string(repo.root.join(".env"))
+        std::fs::read_to_string(root.join(".env"))
             .ok()?
             .lines()
             .find_map(|line| line.trim().strip_prefix("COMPOSE_FILE=").map(str::to_owned))
@@ -636,7 +636,7 @@ fn compose_files(repo: &Repo) -> Vec<String> {
         "docker-compose.yml",
     ]
     .into_iter()
-    .find(|file| repo.root.join(file).is_file());
+    .find(|file| root.join(file).is_file());
     let overrides = [
         "compose.override.yaml",
         "compose.override.yml",
@@ -647,7 +647,7 @@ fn compose_files(repo: &Repo) -> Vec<String> {
         .chain(
             overrides
                 .into_iter()
-                .filter(|file| repo.root.join(file).is_file()),
+                .filter(|file| root.join(file).is_file()),
         )
         .map(str::to_owned)
         .collect()

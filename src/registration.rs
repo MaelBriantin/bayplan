@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Result, bail};
+use serde_json::Value;
 
 use crate::compose::transform::Env;
 use crate::config::Registration;
@@ -69,6 +70,38 @@ pub fn write(root: &Path, registration: &Registration, states: &[BayState]) -> R
     Ok(true)
 }
 
+/// When the service does not read the file, what to add to it. Compose pours an `env_file` into the
+/// service's `environment`, where the variables of `lines` then show.
+pub fn unread(
+    registration: &Registration,
+    lines: &[String],
+    main: &Value,
+    compose_files: &[String],
+) -> Option<String> {
+    let environment = &main["services"][&registration.service]["environment"];
+    let read = lines
+        .iter()
+        .filter_map(|line| line.split_once('=').map(|(key, _)| key))
+        .all(|key| !environment[key].is_null());
+    (!read).then(|| {
+        format!(
+            "{service} does not read {file}\n\
+             \n\
+             Without it, {service} does not know the bay's hosts: logging in from the bay fails.\n\
+             Add to `services:` in a compose file of the main stack ({files}), then run `bp up` \
+             again:\n\
+             \n\
+             \x20   {service}:\n\
+             \x20     env_file:\n\
+             \x20       - path: {file}\n\
+             \x20         required: false",
+            service = registration.service,
+            file = registration.env_file.display(),
+            files = compose_files.join(", ")
+        )
+    })
+}
+
 fn constant(name: &str) -> String {
     name.to_uppercase().replace(['-', '.'], "_")
 }
@@ -127,6 +160,35 @@ mod tests {
         assert_eq!(
             lines(&registration(), "demo", &services, &envs),
             Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn tells_what_to_add_when_the_service_does_not_read_the_file() {
+        let files = [
+            "compose.yaml".to_owned(),
+            "compose.override.yaml".to_owned(),
+        ];
+        let lines = [
+            "REDIRECT_URI_BAY_DEMO_DASHBOARD_APP=https://dashboard-demo.app.localhost/callback"
+                .to_owned(),
+        ];
+        let reading = serde_json::json!({"services": {"auth": {"environment": {
+            "REDIRECT_URI_BAY_DEMO_DASHBOARD_APP": "https://dashboard-demo.app.localhost/callback"
+        }}}});
+        assert_eq!(unread(&registration(), &lines, &reading, &files), None);
+        let not_reading = serde_json::json!({"services": {"auth": {"environment": {}}}});
+        assert_eq!(
+            unread(&registration(), &lines, &not_reading, &files).unwrap(),
+            "auth does not read .bayplan/auth.env
+
+Without it, auth does not know the bay's hosts: logging in from the bay fails.
+Add to `services:` in a compose file of the main stack (compose.yaml, compose.override.yaml), then run `bp up` again:
+
+    auth:
+      env_file:
+        - path: .bayplan/auth.env
+          required: false"
         );
     }
 }

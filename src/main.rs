@@ -9,6 +9,7 @@ mod infer;
 mod install;
 mod lock;
 mod registration;
+mod report;
 mod resources;
 mod router;
 mod state;
@@ -35,8 +36,8 @@ fn main() {
         Command::Update => install::update(),
         Command::Uninstall => install::uninstall(),
     };
-    if let Err(error) = result {
-        eprintln!("error: {error:#}");
+    report::finish(result.as_ref().err());
+    if result.is_err() {
         std::process::exit(1);
     }
 }

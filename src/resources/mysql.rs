@@ -78,9 +78,9 @@ impl Resource for Mysql<'_> {
             if typed.paused == options.clone {
                 typed.paused = !options.clone;
                 if typed.paused {
-                    eprintln!(
-                        "warning: the bay uses the main database again; its copy `{database}` is kept until `bp rm`"
-                    );
+                    crate::report::warning(format!(
+                        "the bay uses the main database again; its copy `{database}` is kept until `bp rm`"
+                    ));
                 }
                 store(state, &typed)?;
             }
